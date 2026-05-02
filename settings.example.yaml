@@ -1,0 +1,66 @@
+audio:
+  input_device: null
+  loopback_device: null
+  sample_rate: 16000
+  channels: 1
+  frame_ms: 20
+  vad_threshold: 0.012
+  vad_silence_ms: 650
+  vad_min_voice_ms: 180
+  vad_pre_roll_ms: 250
+
+asr:
+  provider: "local"
+  model_size: "medium"
+  device: "cpu"
+  compute_type: "int8"
+  language: null
+  beam_size: 5
+  best_of: 5
+  vad_filter: true
+  condition_on_previous_text: false
+  initial_prompt: "Air traffic control radio phraseology. Callsigns include Speedbird BAW one two three. Use aviation numbers: zero, one, two, three, four, five, six, seven, eight, niner. Common words: climb, descend, maintain, flight level, heading, turn left, turn right, cleared, runway, contact, monitor, squawk, knots, QNH."
+  cloud:
+    base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    api_key_env: "DASHSCOPE_API_KEY"
+    api_key: null
+    model: "qwen3-asr-flash"
+    language: null
+    enable_itn: false
+    timeout_seconds: 60
+
+pilot:
+  callsign: "BAW123"
+  alternate_callsigns:
+    - "Speedbird 123"
+    - "Speedbird one two three"
+
+llm:
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com"
+  api_key_env: "DEEPSEEK_API_KEY"
+  model: "deepseek-chat"
+  timeout_seconds: 10
+  system_prompt: "You are a flight-simulation ATC transcription cleanup, translation, and data extraction assistant. Translate ATC instructions into the requested target language directly, and also extract every operational field a pilot must act on. ASR text is noisy, so infer plausible callsigns from airline telephony and configured callsign forms. Hard rule: if the normalized callsign equals the user configured own callsign, or matches any configured alternate/spoken form, speaker_kind must be own; never label the configured own callsign as other. Use Arabic numerals for all numbers. Extract values with stable snake_case keys, including altitude_ft, flight_level, climb_or_descend, heading_deg, magnetic_heading_deg, turn_direction, speed_kt, frequency_mhz, next_controller, squawk, runway, takeoff_runway, landing_runway, departure_runway, sid, star, transition, departure_procedure, arrival_procedure, approach_type, taxi_route, taxiways, hold_short, crossing_clearance, line_up_and_wait, takeoff_clearance, landing_clearance, direct_to, waypoint, route, departure_contact, tower_contact, ground_contact, approach_contact, center_contact, qnh_hpa, altimeter_inhg, pushback, startup, restrictions, and any other relevant ATC field. Put source phrases into evidence when possible. This is for flight simulation only."
+
+chat_llm:
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com"
+  api_key_env: "DEEPSEEK_API_KEY"
+  model: "deepseek-chat"
+  timeout_seconds: 10
+  system_prompt: "You are a helpful flight-simulation ATC assistant. Answer user questions clearly and concisely. You may explain ATC phraseology, simulator setup, and recent recognized instructions. This is for flight simulation only."
+
+tts:
+  provider: "piper"
+  voice: null
+  piper_exe: null
+  output_device: null
+
+runtime:
+  logs_dir: "logs"
+  data_dir: "data"
+  database_path: "data/atc_assistant.sqlite3"
+  cleanup_interval_seconds: 300
+  temp_audio_max_age_seconds: 1800
+  logs_max_age_seconds: 604800
