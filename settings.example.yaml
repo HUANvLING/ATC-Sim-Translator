@@ -35,6 +35,14 @@ pilot:
     - "Speedbird 123"
     - "Speedbird one two three"
 
+flight:
+  departure_airport: ""
+  arrival_airport: ""
+
+ui:
+  language: "zh-CN"
+  theme: "day"
+
 llm:
   provider: "deepseek"
   base_url: "https://api.deepseek.com"

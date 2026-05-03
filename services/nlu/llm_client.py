@@ -43,6 +43,70 @@ ATC_TRANSLATION_PROMPT = (
     "This is for flight simulation only."
 )
 
+ICAO_SPELLING_ALPHABET = {
+    "alfa": "A",
+    "alpha": "A",
+    "bravo": "B",
+    "charlie": "C",
+    "delta": "D",
+    "echo": "E",
+    "foxtrot": "F",
+    "golf": "G",
+    "hotel": "H",
+    "india": "I",
+    "juliett": "J",
+    "juliet": "J",
+    "kilo": "K",
+    "lima": "L",
+    "mike": "M",
+    "november": "N",
+    "oscar": "O",
+    "papa": "P",
+    "quebec": "Q",
+    "romeo": "R",
+    "sierra": "S",
+    "tango": "T",
+    "uniform": "U",
+    "victor": "V",
+    "whiskey": "W",
+    "x-ray": "X",
+    "xray": "X",
+    "yankee": "Y",
+    "zulu": "Z",
+}
+
+PROCEDURE_AND_TAXIWAY_PROMPT = (
+    "Flight context may include departure_airport and arrival_airport. "
+    "When noisy ASR mentions a SID, STAR, transition, arrival, departure, approach, or runway procedure, "
+    "use the provided airports as strong context and use your aviation knowledge of likely published procedures "
+    "for those airports to infer the most plausible correct procedure name. "
+    "Do not treat a guess as certain: put the normalized best guess in values.procedure_guess, the type in "
+    "values.procedure_guess_type (sid/star/approach/transition/unknown), the airport used in "
+    "values.procedure_guess_airport, and a conservative confidence in values.procedure_guess_confidence. "
+    "If the heard text is too ambiguous, still provide the best plausible guess with low confidence and preserve "
+    "the noisy source phrase in evidence.procedure_guess. "
+    "For taxiways, normalize ICAO radiotelephony spelling words to taxiway letters: Alfa=A, Bravo=B, Charlie=C, "
+    "Delta=D, Echo=E, Foxtrot=F, Golf=G, Hotel=H, India=I, Juliett=J, Kilo=K, Lima=L, Mike=M, November=N, "
+    "Oscar=O, Papa=P, Quebec=Q, Romeo=R, Sierra=S, Tango=T, Uniform=U, Victor=V, Whiskey=W, X-ray=X, "
+    "Yankee=Y, Zulu=Z. Correct likely ASR confusions such as alpha/alfa, Juliet/Juliett, x ray/X-ray, "
+    "and output taxi_route/taxiways as normalized letters and numbers while keeping spoken evidence."
+)
+
+REALTIME_TRANSLATION_PROMPT = (
+    "You are a low-latency flight-simulation ATC translator. Handle one noisy ASR radio message only. "
+    "Return compact JSON only with keys: translation, callsign, speaker_kind, is_instruction, intent, values, "
+    "evidence, readback_suggestion, confidence, language. "
+    "speaker_kind is own, other, or unknown. intent is one of clearance, altitude, heading, speed, frequency, "
+    "squawk, runway, taxi, other. Translate non-callsign content into the target language. Use Arabic numerals. "
+    "Use Arabic numerals for every number. Infer the most plausible aviation callsign from noisy ASR. "
+    "Normalize noisy aviation numbers and callsigns: to/too/two=2, tree/three=3, fife/five=5, niner/nine=9, "
+    "oh/zero=0. Put extracted operational fields in values using snake_case keys, with short source snippets in "
+    "evidence. Include runway, SID, STAR, approach, taxi route, heading, altitude, speed, frequency, squawk, "
+    "handoff/controller, QNH/altimeter, restrictions, departure_procedure, arrival_procedure, takeoff_runway, "
+    "and readback-relevant fields when present. "
+    + PROCEDURE_AND_TAXIWAY_PROMPT
+)
+
 
 @dataclass(frozen=True)
 class LLMProviderConfig:
@@ -83,9 +147,10 @@ class LLMClient:
         gate_status: str = "accepted",
         target_language: str = "Chinese",
         alternates: list[str] | None = None,
+        flight_context: dict[str, str] | None = None,
     ) -> ATCInstruction:
         self._require_api_key()
-        return self._parse_remote(text, callsign, gate_status, target_language, alternates)
+        return self._parse_remote(text, callsign, gate_status, target_language, alternates, flight_context)
 
     def chat(self, messages: list[dict[str, str]], system_prompt: str | None = None) -> str:
         """Send chat messages to the configured model. / 向配置的大模型发送对话消息。"""
@@ -193,7 +258,12 @@ class LLMClient:
         return _dedupe_variants([*local_variants, *[str(value).strip() for value in values]])[:10]
 
     def translate_and_mark(
-        self, text: str, target_language: str, own_callsign: str, alternates: list[str] | None = None
+        self,
+        text: str,
+        target_language: str,
+        own_callsign: str,
+        alternates: list[str] | None = None,
+        flight_context: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         self._require_api_key()
         url = self._chat_completions_url()
@@ -204,21 +274,13 @@ class LLMClient:
                 {
                     "role": "system",
                     "content": (
-                        ATC_TRANSLATION_PROMPT
+                        REALTIME_TRANSLATION_PROMPT
                         + " "
-                        "Translate flight-simulation ATC radio text and identify callsigns. "
-                        f"Translate non-callsign content into {target_language}. "
-                        "Return the best plausible normalized callsign in the callsign field, even when ASR is noisy. "
-                        "Return only JSON with keys: translation, callsign, speaker_kind, is_instruction. "
-                        "speaker_kind must be one of own, other, unknown. "
+                        f"Target language: {target_language}. "
                         f"{_callsign_prompt_context(own_callsign, alternates)} "
-                        "Before returning JSON, verify consistency: callsign equal to the configured own callsign "
-                        "requires speaker_kind=own. A callsign matching configured alternate forms also requires "
-                        "speaker_kind=own. Only use speaker_kind=other for a clearly different aircraft callsign. "
-                        "is_instruction must be true for ATC clearances/instructions, false for ordinary conversation. "
-                        "Never return timestamps or metadata as the translation. "
-                        "Use Arabic numerals for every number in the translation. "
-                        "Do not include analysis outside JSON."
+                        f"{_flight_context_prompt(flight_context)} "
+                        "If callsign equals the configured own callsign or an alternate form, speaker_kind must be own. "
+                        "Never return timestamps or metadata as the translation."
                     ),
                 },
                 {
@@ -229,6 +291,7 @@ class LLMClient:
                             "target_language": target_language,
                             "own_callsign": own_callsign,
                             "alternate_callsigns": alternates or [],
+                            "flight_context": _clean_flight_context(flight_context),
                         },
                         ensure_ascii=False,
                     ),
@@ -263,6 +326,12 @@ class LLMClient:
             "callsign": returned_callsign,
             "speaker_kind": speaker_kind,
             "is_instruction": bool(parsed.get("is_instruction", False)),
+            "intent": str(parsed.get("intent", "other")).strip().lower() or "other",
+            "values": parsed.get("values") if isinstance(parsed.get("values"), dict) else {},
+            "evidence": parsed.get("evidence") if isinstance(parsed.get("evidence"), dict) else {},
+            "readback_suggestion": str(parsed.get("readback_suggestion") or "").strip() or None,
+            "confidence": _clamp_confidence(parsed.get("confidence")),
+            "language": str(parsed.get("language") or "en").strip() or "en",
         }
 
     def _parse_remote(
@@ -272,6 +341,7 @@ class LLMClient:
         gate_status: str,
         target_language: str,
         alternates: list[str] | None = None,
+        flight_context: dict[str, str] | None = None,
     ) -> ATCInstruction:
         url = self._chat_completions_url()
         schema = ATCInstruction.model_json_schema()
@@ -295,6 +365,8 @@ class LLMClient:
                         "do not reduce a clearance to only one intent when it contains runway, SID, altitude, heading, "
                         "speed, frequency, squawk, taxi route, or contact instructions. "
                         "For instruction values, do not invent missing values; use null and lower confidence when unsure."
+                        + " "
+                        + _flight_context_prompt(flight_context)
                     ),
                 },
                 {
@@ -305,6 +377,7 @@ class LLMClient:
                             "alternate_callsigns": alternates or [],
                             "raw_text": text,
                             "target_language": target_language,
+                            "flight_context": _clean_flight_context(flight_context),
                             "schema": schema,
                         }
                     ),
@@ -363,6 +436,37 @@ def _callsign_prompt_context(own_callsign: str, alternates: list[str] | None = N
         "Hard rule: if the normalized callsign you output is exactly the configured own callsign, "
         "speaker_kind must be own. Never label the configured own callsign as other."
     )
+
+
+def _clean_flight_context(flight_context: dict[str, str] | None = None) -> dict[str, str]:
+    if not isinstance(flight_context, dict):
+        return {}
+    cleaned: dict[str, str] = {}
+    for key in ("departure_airport", "arrival_airport"):
+        value = str(flight_context.get(key, "") or "").strip().upper()
+        if value:
+            cleaned[key] = value
+    return cleaned
+
+
+def _flight_context_prompt(flight_context: dict[str, str] | None = None) -> str:
+    cleaned = _clean_flight_context(flight_context)
+    if not cleaned:
+        return PROCEDURE_AND_TAXIWAY_PROMPT
+    departure = cleaned.get("departure_airport", "unknown")
+    arrival = cleaned.get("arrival_airport", "unknown")
+    return (
+        f"The user's flight context is departure_airport={departure}, arrival_airport={arrival}. "
+        + PROCEDURE_AND_TAXIWAY_PROMPT
+    )
+
+
+def _clamp_confidence(value: object) -> float:
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return 0.5
+    return max(0.0, min(1.0, number))
 
 
 def _same_callsign(left: str, right: str) -> bool:

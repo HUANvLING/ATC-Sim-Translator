@@ -21,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from packages.schema.atc import ATCInstruction
 from services.asr.whisper import configure_cuda_dll_paths, asr_from_config
 from services.audio.capture import AudioCaptureService
 from services.audio.devices import AudioDevice, list_devices
@@ -38,6 +39,88 @@ DEFAULT_CHAT_PROMPT = (
     "This is for flight simulation only."
 )
 
+CLOUD_ASR_PRESETS = [
+    {
+        "label": "千问 ASR Flash（北京）",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen3-asr-flash",
+    },
+    {
+        "label": "千问 ASR Flash（新加坡）",
+        "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen3-asr-flash",
+    },
+]
+
+LLM_PRESETS = [
+    {
+        "label": "千问 3.6 Pro / Plus",
+        "provider": "qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen3.6-plus",
+    },
+    {
+        "label": "千问 3.6 Max Preview",
+        "provider": "qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen3.6-max-preview",
+    },
+    {
+        "label": "千问 3.6 Flash",
+        "provider": "qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen3.6-flash",
+    },
+    {
+        "label": "DeepSeek Chat",
+        "provider": "deepseek",
+        "base_url": "https://api.deepseek.com",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "model": "deepseek-chat",
+    },
+    {
+        "label": "DeepSeek Reasoner",
+        "provider": "deepseek",
+        "base_url": "https://api.deepseek.com",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "model": "deepseek-reasoner",
+    },
+    {
+        "label": "OpenAI GPT-4.1",
+        "provider": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "api_key_env": "OPENAI_API_KEY",
+        "model": "gpt-4.1",
+    },
+]
+
+MODEL_CONFIG_GUIDE = """
+千问配置示例
+
+1. 到阿里云百炼控制台创建 API Key。
+2. 如果想用环境变量，把 API Key 放到 DASHSCOPE_API_KEY；也可以直接填到界面的 API Key 输入框。
+3. 云 ASR：
+   - 识别来源选择“云 ASR”。
+   - 预设选择“千问 ASR Flash（北京）”。
+   - Base URL 使用 https://dashscope.aliyuncs.com/compatible-mode/v1。
+   - 模型填写 qwen3-asr-flash。
+4. 翻译大模型和对话大模型：
+   - 预设选择“千问 3.6 Pro / Plus”。
+   - Base URL 使用 https://dashscope.aliyuncs.com/compatible-mode/v1。
+   - API Key 环境变量填写 DASHSCOPE_API_KEY。
+   - 模型填写 qwen3.6-plus。
+5. 点击“保存设置”。程序会把当前输入框里的 URL、API Key 环境变量、API Key、模型名写入 settings.yaml。
+
+自定义配置
+
+预设只是快速填表。你可以随时把预设切到“自定义”，或者直接修改 Base URL、API Key 环境变量、API Key、模型名。保存时以输入框里的实际内容为准，下次启动会重新读取这些设置。
+""".strip()
+
 UI_LANGUAGES = {
     "zh-CN": "简体中文",
     "en-US": "English",
@@ -52,6 +135,43 @@ TARGET_LANGUAGES = {
     "German": "Deutsch",
     "Spanish": "Español",
     "Russian": "Русский",
+}
+
+THEME_STYLES = {
+    "day": """
+        QMainWindow, QWidget { background: #f6f7f9; color: #1f2937; }
+        QTabWidget::pane { border: 1px solid #d7dde7; background: #f6f7f9; }
+        QTabBar::tab { background: #e9edf3; color: #283241; padding: 8px 14px; border: 1px solid #d7dde7; border-bottom: 0; }
+        QTabBar::tab:selected { background: #ffffff; color: #111827; }
+        QGroupBox { font-weight: 600; border: 1px solid #cfd5df; border-radius: 6px; margin-top: 12px; padding: 10px; background: #ffffff; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; background: #ffffff; color: #1f2937; }
+        QPushButton { padding: 7px 12px; background: #ffffff; color: #1f2937; border: 1px solid #c9d0dc; border-radius: 4px; }
+        QPushButton:hover { background: #eef4ff; border-color: #9bb8e8; }
+        QPushButton:disabled { color: #9ca3af; background: #eef0f3; }
+        QLineEdit, QTextEdit, QListWidget, QComboBox, QSpinBox { border: 1px solid #c9d0dc; border-radius: 4px; padding: 5px; background: #ffffff; color: #111827; selection-background-color: #bfdbfe; }
+        QListWidget { outline: 0; alternate-background-color: #f8fafc; }
+        QListWidget::item { padding: 8px; border-bottom: 1px solid #e5e7eb; }
+        QListWidget::item:selected { background: #dbeafe; color: #111827; }
+        QSplitter::handle { background: #d7dde7; }
+        QLabel#statusLine { color: #283241; font-weight: 600; padding: 4px 0; }
+    """,
+    "night": """
+        QMainWindow, QWidget { background: #10151f; color: #d8dee9; }
+        QTabWidget::pane { border: 1px solid #334155; background: #10151f; }
+        QTabBar::tab { background: #182231; color: #cbd5e1; padding: 8px 14px; border: 1px solid #334155; border-bottom: 0; }
+        QTabBar::tab:selected { background: #202b3a; color: #f8fafc; }
+        QGroupBox { font-weight: 600; border: 1px solid #334155; border-radius: 6px; margin-top: 12px; padding: 10px; background: #182231; color: #e5e7eb; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; background: #182231; color: #f8fafc; }
+        QPushButton { padding: 7px 12px; background: #243244; color: #f8fafc; border: 1px solid #475569; border-radius: 4px; }
+        QPushButton:hover { background: #2f4159; border-color: #60a5fa; }
+        QPushButton:disabled { color: #64748b; background: #1b2533; }
+        QLineEdit, QTextEdit, QListWidget, QComboBox, QSpinBox { border: 1px solid #475569; border-radius: 4px; padding: 5px; background: #0f172a; color: #e5e7eb; selection-background-color: #1d4ed8; }
+        QListWidget { outline: 0; alternate-background-color: #111827; }
+        QListWidget::item { padding: 8px; border-bottom: 1px solid #263244; }
+        QListWidget::item:selected { background: #1e40af; color: #f8fafc; }
+        QSplitter::handle { background: #334155; }
+        QLabel#statusLine { color: #cbd5e1; font-weight: 600; padding: 4px 0; }
+    """,
 }
 
 UI_TEXT = {
@@ -345,7 +465,6 @@ def main(argv: list[str] | None = None) -> int:
             QComboBox,
             QFormLayout,
             QFrame,
-            QGridLayout,
             QGroupBox,
             QHBoxLayout,
             QAbstractItemView,
@@ -621,7 +740,7 @@ def main(argv: list[str] | None = None) -> int:
             super().__init__()
             self.db_path = db_path
             self.llm_config = llm_config
-            self._queue: Queue[tuple[str, str | None, str, list[str], str] | None] = Queue()
+            self._queue: Queue[tuple[str, str | None, str, list[str], str, dict[str, str]] | None] = Queue()
             self._stop_requested = False
 
         def submit(
@@ -631,8 +750,9 @@ def main(argv: list[str] | None = None) -> int:
             callsign: str,
             alternates: list[str],
             target_language: str,
+            flight_context: dict[str, str],
         ) -> None:
-            self._queue.put((text, audio_path, callsign, alternates, target_language))
+            self._queue.put((text, audio_path, callsign, alternates, target_language, flight_context))
             self.status_changed.emit(f"已加入翻译队列 {self._queue.qsize()} 条")
 
         def request_stop(self) -> None:
@@ -646,11 +766,11 @@ def main(argv: list[str] | None = None) -> int:
                 job = self._queue.get()
                 if job is None:
                     break
-                text, audio_path, callsign, alternates, target_language = job
+                text, audio_path, callsign, alternates, target_language, flight_context = job
                 try:
                     self.status_changed.emit(f"正在后台翻译并记录，翻译队列剩余 {self._queue.qsize()} 条")
                     conversation_row, instruction_row = self._process_one(
-                        store, llm_client, text, audio_path, callsign, alternates, target_language
+                        store, llm_client, text, audio_path, callsign, alternates, target_language, flight_context
                     )
                     self.processed.emit(conversation_row, instruction_row)
                 except Exception as exc:
@@ -668,18 +788,36 @@ def main(argv: list[str] | None = None) -> int:
             callsign: str,
             alternates: list[str],
             target_language: str,
+            flight_context: dict[str, str],
         ) -> tuple[dict[str, object], dict[str, object] | None]:
             if not llm_client.config.api_key:
                 raise RuntimeError("未配置大模型 API Key，无法翻译。")
             decision = CallsignGate(callsign, alternates).decide(text)
-            marked = llm_client.translate_and_mark(text, target_language, own_callsign=callsign, alternates=alternates)
-            translation = str(marked["translation"])
-            instruction = llm_client.parse_instruction_for_language(
+            marked = llm_client.translate_and_mark(
                 text,
-                decision.canonical_callsign,
-                decision.status,
                 target_language,
-                alternates,
+                own_callsign=callsign,
+                alternates=alternates,
+                flight_context=flight_context,
+            )
+            translation = str(marked["translation"])
+            intent = str(marked.get("intent") or "other").strip().lower()
+            if intent not in {"clearance", "altitude", "heading", "speed", "frequency", "squawk", "runway", "taxi"}:
+                intent = "other"
+            instruction = ATCInstruction.model_validate(
+                {
+                    "callsign": str(marked.get("callsign") or decision.canonical_callsign or callsign),
+                    "language": str(marked.get("language") or "en"),
+                    "raw_text": text,
+                    "translation_zh": translation,
+                    "intent": intent,
+                    "values": marked.get("values") if isinstance(marked.get("values"), dict) else {},
+                    "evidence": marked.get("evidence") if isinstance(marked.get("evidence"), dict) else {},
+                    "readback_suggestion": marked.get("readback_suggestion"),
+                    "confidence": marked.get("confidence", 0.5),
+                    "status": "confirmed" if decision.status == "accepted" else "pending",
+                    "audio_path": None,
+                }
             )
             is_instruction = bool(marked["is_instruction"]) or instruction.intent.value != "other"
             speaker_kind = str(marked["speaker_kind"])
@@ -820,6 +958,7 @@ def main(argv: list[str] | None = None) -> int:
             self.dependency_worker: DependencyInstallWorker | None = None
             self.callsign_worker: CallsignAlternatesWorker | None = None
             self.cleanup_worker: CleanupWorker | None = None
+            self._applying_endpoint_preset = False
 
             self.setWindowTitle("模拟飞行空管语音翻译助手")
             self.setMinimumSize(1120, 760)
@@ -851,6 +990,17 @@ def main(argv: list[str] | None = None) -> int:
             for value, label in TARGET_LANGUAGES.items():
                 self.target_language.addItem(label, value)
             self.parse_text = QLineEdit()
+            flight = self.config.raw.get("flight", {})
+            if not isinstance(flight, dict):
+                flight = {}
+            self.departure_airport = QLineEdit()
+            self.departure_airport.setPlaceholderText("ZBAA")
+            self.departure_airport.setMaxLength(8)
+            self.departure_airport.setText(str(flight.get("departure_airport", "")))
+            self.arrival_airport = QLineEdit()
+            self.arrival_airport.setPlaceholderText("ZSPD")
+            self.arrival_airport.setMaxLength(8)
+            self.arrival_airport.setText(str(flight.get("arrival_airport", "")))
             self.parse_text.setPlaceholderText("输入或粘贴识别文本，例如：Speedbird one two three, turn left heading two seven zero")
             self.parse_btn = QPushButton("解析文本")
 
@@ -868,6 +1018,13 @@ def main(argv: list[str] | None = None) -> int:
             audio_bar.addSpacing(12)
             audio_bar.addWidget(self.parse_text, 1)
             audio_bar.addWidget(self.parse_btn)
+
+            flight_bar = QHBoxLayout()
+            flight_bar.addWidget(QLabel("起飞机场"))
+            flight_bar.addWidget(self.departure_airport)
+            flight_bar.addWidget(QLabel("目标机场"))
+            flight_bar.addWidget(self.arrival_airport)
+            flight_bar.addStretch(1)
 
             self.conversation_history = QListWidget()
             self.audio_log = QListWidget()
@@ -950,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
             line = QFrame()
             line.setFrameShape(QFrame.HLine)
             layout.addWidget(line)
+            layout.addLayout(flight_bar)
             layout.addLayout(audio_bar)
             layout.addWidget(splitter, 1)
             root.setLayout(layout)
@@ -965,6 +1123,8 @@ def main(argv: list[str] | None = None) -> int:
             self.audio_log.itemDoubleClicked.connect(self.ask_readback_for_instruction)
             self.prev_instruction_btn.clicked.connect(lambda: self._select_relative_instruction(1))
             self.next_instruction_btn.clicked.connect(lambda: self._select_relative_instruction(-1))
+            self.departure_airport.editingFinished.connect(self.save_flight_context)
+            self.arrival_airport.editingFinished.connect(self.save_flight_context)
 
         def _build_settings_tab(self) -> None:
             self.ui_language = QComboBox()
@@ -1003,6 +1163,8 @@ def main(argv: list[str] | None = None) -> int:
             self.asr_language = QComboBox()
             self.asr_language.addItem("自动检测", None)
             self.asr_language.addItem("English", "en")
+            self.cloud_asr_preset = QComboBox()
+            self._add_endpoint_presets(self.cloud_asr_preset, CLOUD_ASR_PRESETS)
             self.cloud_asr_base_url = QLineEdit()
             self.cloud_asr_api_key_env = QLineEdit()
             self.cloud_asr_api_key = QLineEdit()
@@ -1013,8 +1175,12 @@ def main(argv: list[str] | None = None) -> int:
             self.cloud_asr_base_url.setMinimumWidth(360)
 
             ui_form = QFormLayout()
+            self.ui_theme = QComboBox()
+            self.ui_theme.addItem("白天模式", "day")
+            self.ui_theme.addItem("夜晚模式", "night")
             self.ui_language_row_label = "界面语言"
             ui_form.addRow(self.ui_language_row_label, self.ui_language)
+            ui_form.addRow("显示模式", self.ui_theme)
             self.ui_group = QGroupBox("界面")
             self.ui_group.setLayout(ui_form)
 
@@ -1047,6 +1213,7 @@ def main(argv: list[str] | None = None) -> int:
             local_asr_group.setLayout(local_asr_form)
 
             cloud_asr_form = QFormLayout()
+            cloud_asr_form.addRow("预设", self.cloud_asr_preset)
             cloud_asr_form.addRow("Base URL", self.cloud_asr_base_url)
             cloud_asr_form.addRow("API Key 环境变量", self.cloud_asr_api_key_env)
             cloud_asr_form.addRow("API Key", self.cloud_asr_api_key)
@@ -1067,6 +1234,8 @@ def main(argv: list[str] | None = None) -> int:
             pilot_group.setLayout(pilot_form)
 
             self.llm_provider = QLineEdit()
+            self.llm_preset = QComboBox()
+            self._add_endpoint_presets(self.llm_preset, LLM_PRESETS)
             self.llm_base_url = QLineEdit()
             self.llm_base_url.setMinimumWidth(360)
             self.llm_api_key_env = QLineEdit()
@@ -1079,6 +1248,7 @@ def main(argv: list[str] | None = None) -> int:
             self.translation_prompt_editor.setFixedHeight(150)
             self.translation_prompt_editor.setPlaceholderText("翻译/结构化专用提示词")
             llm_form = QFormLayout()
+            llm_form.addRow("预设", self.llm_preset)
             llm_form.addRow("服务商", self.llm_provider)
             llm_form.addRow("Base URL", self.llm_base_url)
             llm_form.addRow("API Key 环境变量", self.llm_api_key_env)
@@ -1090,6 +1260,8 @@ def main(argv: list[str] | None = None) -> int:
             llm_group.setLayout(llm_form)
 
             self.chat_llm_provider = QLineEdit()
+            self.chat_llm_preset = QComboBox()
+            self._add_endpoint_presets(self.chat_llm_preset, LLM_PRESETS)
             self.chat_llm_base_url = QLineEdit()
             self.chat_llm_base_url.setMinimumWidth(360)
             self.chat_llm_api_key_env = QLineEdit()
@@ -1102,6 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
             self.chat_prompt_editor.setFixedHeight(120)
             self.chat_prompt_editor.setPlaceholderText("右侧对话专用提示词")
             chat_llm_form = QFormLayout()
+            chat_llm_form.addRow("预设", self.chat_llm_preset)
             chat_llm_form.addRow("服务商", self.chat_llm_provider)
             chat_llm_form.addRow("Base URL", self.chat_llm_base_url)
             chat_llm_form.addRow("API Key 环境变量", self.chat_llm_api_key_env)
@@ -1115,30 +1288,29 @@ def main(argv: list[str] | None = None) -> int:
             self.save_btn = QPushButton("保存设置")
             self.reload_btn = QPushButton("重新载入")
             self.reset_defaults_btn = QPushButton("恢复默认设置")
+            self.model_config_help_btn = QPushButton("配置教程")
             buttons = QHBoxLayout()
+            buttons.addWidget(self.model_config_help_btn)
             buttons.addStretch(1)
             buttons.addWidget(self.reset_defaults_btn)
             buttons.addWidget(self.reload_btn)
             buttons.addWidget(self.save_btn)
 
-            grid = QGridLayout()
-            grid.setVerticalSpacing(8)
-            grid.setHorizontalSpacing(12)
-            grid.addWidget(self.ui_group, 0, 0)
-            grid.addWidget(audio_group, 1, 0)
-            grid.addWidget(pilot_group, 2, 0)
-            grid.addWidget(asr_general_group, 0, 1)
-            grid.addWidget(local_asr_group, 1, 1)
-            grid.addWidget(cloud_asr_group, 2, 1)
-            grid.addWidget(llm_group, 0, 2, 2, 1)
-            grid.addWidget(chat_llm_group, 2, 2, 1, 1)
-            grid.setColumnStretch(0, 1)
-            grid.setColumnStretch(1, 1)
-            grid.setColumnStretch(2, 1)
-
             content = QWidget()
             content_layout = QVBoxLayout()
-            content_layout.addLayout(grid)
+            content_layout.setContentsMargins(12, 12, 12, 12)
+            content_layout.setSpacing(10)
+            for group in (
+                self.ui_group,
+                audio_group,
+                pilot_group,
+                asr_general_group,
+                local_asr_group,
+                cloud_asr_group,
+                llm_group,
+                chat_llm_group,
+            ):
+                content_layout.addWidget(group)
             content_layout.addStretch(1)
             content.setLayout(content_layout)
             scroll = QScrollArea()
@@ -1156,9 +1328,124 @@ def main(argv: list[str] | None = None) -> int:
             self.reload_btn.clicked.connect(self.reload_settings)
             self.reset_defaults_btn.clicked.connect(self.reset_settings_to_defaults)
             self.ui_language.currentIndexChanged.connect(self._apply_ui_language)
+            self.ui_theme.currentIndexChanged.connect(self.apply_theme)
             self.asr_provider.currentIndexChanged.connect(self._sync_asr_provider_controls)
             self.suggest_alternates_btn.clicked.connect(self.suggest_callsign_alternates)
+            self.cloud_asr_preset.currentIndexChanged.connect(
+                lambda: self._apply_endpoint_preset(
+                    self.cloud_asr_preset,
+                    self.cloud_asr_base_url,
+                    self.cloud_asr_api_key_env,
+                    self.cloud_asr_model,
+                )
+            )
+            self.llm_preset.currentIndexChanged.connect(
+                lambda: self._apply_endpoint_preset(
+                    self.llm_preset,
+                    self.llm_base_url,
+                    self.llm_api_key_env,
+                    self.llm_model,
+                    self.llm_provider,
+                )
+            )
+            self.chat_llm_preset.currentIndexChanged.connect(
+                lambda: self._apply_endpoint_preset(
+                    self.chat_llm_preset,
+                    self.chat_llm_base_url,
+                    self.chat_llm_api_key_env,
+                    self.chat_llm_model,
+                    self.chat_llm_provider,
+                )
+            )
+            self.model_config_help_btn.clicked.connect(self.show_model_config_help)
+            for widget in [
+                self.cloud_asr_base_url,
+                self.cloud_asr_api_key_env,
+                self.cloud_asr_model,
+            ]:
+                widget.textEdited.connect(lambda _text, combo=self.cloud_asr_preset: self._mark_endpoint_custom(combo))
+            for widget in [
+                self.llm_provider,
+                self.llm_base_url,
+                self.llm_api_key_env,
+                self.llm_model,
+            ]:
+                widget.textEdited.connect(lambda _text, combo=self.llm_preset: self._mark_endpoint_custom(combo))
+            for widget in [
+                self.chat_llm_provider,
+                self.chat_llm_base_url,
+                self.chat_llm_api_key_env,
+                self.chat_llm_model,
+            ]:
+                widget.textEdited.connect(lambda _text, combo=self.chat_llm_preset: self._mark_endpoint_custom(combo))
             self._populate_settings()
+
+        def _add_endpoint_presets(self, combo: QComboBox, presets: list[dict[str, str]]) -> None:
+            combo.clear()
+            combo.addItem("自定义", None)
+            for preset in presets:
+                combo.addItem(preset["label"], preset)
+
+        def _apply_endpoint_preset(
+            self,
+            combo: QComboBox,
+            base_url: QLineEdit,
+            api_key_env: QLineEdit,
+            model: QLineEdit,
+            provider: QLineEdit | None = None,
+        ) -> None:
+            preset = combo.currentData()
+            if not isinstance(preset, dict):
+                return
+            self._applying_endpoint_preset = True
+            try:
+                if provider is not None:
+                    provider.setText(str(preset.get("provider", "openai-compatible")))
+                base_url.setText(str(preset.get("base_url", "")))
+                api_key_env.setText(str(preset.get("api_key_env", "")))
+                model.setText(str(preset.get("model", "")))
+            finally:
+                self._applying_endpoint_preset = False
+
+        def _mark_endpoint_custom(self, combo: QComboBox) -> None:
+            if self._applying_endpoint_preset:
+                return
+            if isinstance(combo.currentData(), dict):
+                combo.setCurrentIndex(0)
+
+        def _select_endpoint_preset(
+            self,
+            combo: QComboBox,
+            base_url: str,
+            api_key_env: str,
+            model: str,
+            provider: str | None = None,
+        ) -> None:
+            normalized = {
+                "base_url": base_url.strip().rstrip("/"),
+                "api_key_env": api_key_env.strip(),
+                "model": model.strip(),
+            }
+            if provider is not None:
+                normalized["provider"] = provider.strip()
+            for idx in range(1, combo.count()):
+                preset = combo.itemData(idx)
+                if not isinstance(preset, dict):
+                    continue
+                preset_values = {
+                    "base_url": str(preset.get("base_url", "")).strip().rstrip("/"),
+                    "api_key_env": str(preset.get("api_key_env", "")).strip(),
+                    "model": str(preset.get("model", "")).strip(),
+                }
+                if provider is not None:
+                    preset_values["provider"] = str(preset.get("provider", "")).strip()
+                if preset_values == normalized:
+                    combo.setCurrentIndex(idx)
+                    return
+            combo.setCurrentIndex(0)
+
+        def show_model_config_help(self) -> None:
+            QMessageBox.information(self, "云 ASR / 大模型配置教程", MODEL_CONFIG_GUIDE)
 
         def _build_dependencies_tab(self) -> None:
             self.dependency_list = QListWidget()
@@ -1377,6 +1664,7 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(asr, dict):
                 asr = {}
             self._set_combo_value(self.ui_language, ui.get("language", "zh-CN"))
+            self._set_combo_value(self.ui_theme, ui.get("theme", "day"))
             self._set_combo_value(self.target_language, translation.get("target_language", "Chinese"))
             cloud_asr = asr.get("cloud", {})
             if not isinstance(cloud_asr, dict):
@@ -1393,6 +1681,12 @@ def main(argv: list[str] | None = None) -> int:
             self.cloud_asr_api_key.setText(str(cloud_asr.get("api_key", "")))
             self.cloud_asr_model.setText(str(cloud_asr.get("model", "qwen3-asr-flash")))
             self.cloud_asr_timeout.setValue(_to_int(cloud_asr.get("timeout_seconds", 60), 60))
+            self._select_endpoint_preset(
+                self.cloud_asr_preset,
+                self.cloud_asr_base_url.text(),
+                self.cloud_asr_api_key_env.text(),
+                self.cloud_asr_model.text(),
+            )
             self.sample_rate.setValue(_to_int(audio.get("sample_rate", 16000), 16000))
             self.channels.setValue(_to_int(audio.get("channels", 1), 1))
             self.frame_ms.setValue(_to_int(audio.get("frame_ms", 20), 20))
@@ -1411,6 +1705,13 @@ def main(argv: list[str] | None = None) -> int:
             self.llm_model.setText(str(llm.get("model", "deepseek-chat")))
             self.llm_timeout.setValue(_to_int(llm.get("timeout_seconds", 10), 10))
             self.translation_prompt_editor.setPlainText(str(llm.get("system_prompt", DEFAULT_PROMPT)))
+            self._select_endpoint_preset(
+                self.llm_preset,
+                self.llm_base_url.text(),
+                self.llm_api_key_env.text(),
+                self.llm_model.text(),
+                self.llm_provider.text(),
+            )
             chat_fallback = {**llm, **chat_llm}
             self.chat_llm_provider.setText(str(chat_fallback.get("provider", "deepseek")))
             self.chat_llm_base_url.setText(str(chat_fallback.get("base_url", "https://api.deepseek.com")))
@@ -1419,14 +1720,23 @@ def main(argv: list[str] | None = None) -> int:
             self.chat_llm_model.setText(str(chat_fallback.get("model", "deepseek-chat")))
             self.chat_llm_timeout.setValue(_to_int(chat_fallback.get("timeout_seconds", 10), 10))
             self.chat_prompt_editor.setPlainText(str(chat_llm.get("system_prompt", DEFAULT_CHAT_PROMPT)))
+            self._select_endpoint_preset(
+                self.chat_llm_preset,
+                self.chat_llm_base_url.text(),
+                self.chat_llm_api_key_env.text(),
+                self.chat_llm_model.text(),
+                self.chat_llm_provider.text(),
+            )
             self._sync_asr_provider_controls()
             self._apply_ui_language()
+            self.apply_theme()
 
         def _sync_asr_provider_controls(self) -> None:
             is_cloud = self.asr_provider.currentData() == "cloud"
             for widget in [self.asr_model_size, self.asr_device, self.asr_compute_type]:
                 widget.setEnabled(not is_cloud)
             for widget in [
+                self.cloud_asr_preset,
                 self.cloud_asr_base_url,
                 self.cloud_asr_api_key_env,
                 self.cloud_asr_api_key,
@@ -1473,6 +1783,22 @@ def main(argv: list[str] | None = None) -> int:
                     combo.setCurrentIndex(idx)
                     return
 
+        def _flight_context_from_ui(self) -> dict[str, str]:
+            return {
+                "departure_airport": self.departure_airport.text().strip().upper(),
+                "arrival_airport": self.arrival_airport.text().strip().upper(),
+            }
+
+        def save_flight_context(self) -> None:
+            flight = _nested(self.config.raw, "flight")
+            context = self._flight_context_from_ui()
+            flight["departure_airport"] = context["departure_airport"]
+            flight["arrival_airport"] = context["arrival_airport"]
+            self.departure_airport.setText(context["departure_airport"])
+            self.arrival_airport.setText(context["arrival_airport"])
+            save_config(self.config, self.config_path)
+            self._refresh_status()
+
         def _device_label(self, device: AudioDevice) -> str:
             tags = [device.kind]
             if device.is_loopback:
@@ -1490,9 +1816,14 @@ def main(argv: list[str] | None = None) -> int:
             tts = _nested(self.config.raw, "tts")
             ui = _nested(self.config.raw, "ui")
             translation = _nested(self.config.raw, "translation")
+            flight = _nested(self.config.raw, "flight")
             asr = _nested(self.config.raw, "asr")
             ui["language"] = self.ui_language.currentData() or "zh-CN"
+            ui["theme"] = self.ui_theme.currentData() or "day"
             translation["target_language"] = self.target_language.currentData() or "Chinese"
+            flight_context = self._flight_context_from_ui()
+            flight["departure_airport"] = flight_context["departure_airport"]
+            flight["arrival_airport"] = flight_context["arrival_airport"]
             cloud_asr = _nested(asr, "cloud")
             asr["provider"] = self.asr_provider.currentData() or "local"
             asr["model_size"] = self.asr_model_size.currentData() or "medium"
@@ -1650,6 +1981,11 @@ def main(argv: list[str] | None = None) -> int:
             self.store = SessionStore(self.config.database_path)
             self._start_text_worker()
             self._populate_settings()
+            flight = self.config.raw.get("flight", {})
+            if not isinstance(flight, dict):
+                flight = {}
+            self.departure_airport.setText(str(flight.get("departure_airport", "")))
+            self.arrival_airport.setText(str(flight.get("arrival_airport", "")))
             self.refresh_devices()
             self._refresh_status()
 
@@ -1774,6 +2110,7 @@ def main(argv: list[str] | None = None) -> int:
                 callsign=callsign,
                 alternates=[str(item) for item in alternates],
                 target_language=str(target_language),
+                flight_context=self._flight_context_from_ui(),
             )
             self.status.setText(f"ASR 已完成，文本已加入后台翻译队列 | {self._status_summary()}")
 
@@ -1977,11 +2314,10 @@ def main(argv: list[str] | None = None) -> int:
             label = "我" if role == "user" else "大模型"
             text = str(content or "").strip()
             item = QListWidgetItem(f"{label}\n{text}")
+            item.setData(Qt.UserRole, role)
             item.setSizeHint(QSize(0, self._chat_item_height(text)))
-            if role == "user":
-                item.setBackground(QColor("#eef6ff"))
-            else:
-                item.setBackground(QColor("#f8fafc"))
+            user_color, assistant_color = self._chat_item_colors()
+            item.setBackground(user_color if role == "user" else assistant_color)
             self.chat_log.addItem(item)
             self.chat_log.scrollToBottom()
 
@@ -2001,6 +2337,32 @@ def main(argv: list[str] | None = None) -> int:
             if ascii_letters >= 3:
                 return "English"
             return "the same language as the ATC original text"
+
+        def apply_theme(self, *_args: Any) -> None:
+            theme = "day"
+            if hasattr(self, "ui_theme"):
+                theme = str(self.ui_theme.currentData() or "day")
+            if theme not in THEME_STYLES:
+                theme = "day"
+            app_instance = QApplication.instance()
+            if app_instance is not None:
+                app_instance.setStyleSheet(THEME_STYLES[theme])
+            self._refresh_chat_item_colors()
+
+        def _chat_item_colors(self) -> tuple[QColor, QColor]:
+            theme = str(self.ui_theme.currentData() or "day") if hasattr(self, "ui_theme") else "day"
+            if theme == "night":
+                return QColor("#1e3a5f"), QColor("#1f2937")
+            return QColor("#eef6ff"), QColor("#f8fafc")
+
+        def _refresh_chat_item_colors(self) -> None:
+            if not hasattr(self, "chat_log"):
+                return
+            user_color, assistant_color = self._chat_item_colors()
+            for idx in range(self.chat_log.count()):
+                item = self.chat_log.item(idx)
+                role = item.data(Qt.UserRole)
+                item.setBackground(user_color if role == "user" else assistant_color)
 
         def _apply_ui_language(self, *_args: Any) -> None:
             language = self.ui_language.currentData() if hasattr(self, "ui_language") else "zh-CN"
@@ -2068,19 +2430,7 @@ def main(argv: list[str] | None = None) -> int:
             super().closeEvent(event)
 
     app = QApplication(sys.argv[:1])
-    app.setStyleSheet(
-        """
-        QMainWindow { background: #f6f7f9; }
-        QGroupBox { font-weight: 600; border: 1px solid #cfd5df; border-radius: 6px; margin-top: 12px; padding: 10px; }
-        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
-        QPushButton { padding: 7px 12px; }
-        QLineEdit, QTextEdit, QListWidget, QComboBox, QSpinBox { border: 1px solid #c9d0dc; border-radius: 4px; padding: 5px; background: white; }
-        QListWidget { outline: 0; }
-        QListWidget::item { padding: 8px; border-bottom: 1px solid #e5e7eb; }
-        QListWidget::item:selected { background: #dbeafe; color: #111827; }
-        QLabel#statusLine { color: #283241; font-weight: 600; padding: 4px 0; }
-        """
-    )
+    app.setStyleSheet(THEME_STYLES["day"])
     window = MainWindow()
     window.show()
     result = app.exec()

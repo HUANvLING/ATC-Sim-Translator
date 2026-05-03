@@ -13,7 +13,8 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-APP_NAME = "ATC-Assistant"
+APP_NAME = "ATC-Sim-Translator"
+RELEASE_VERSION = "V0.0.2"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -112,6 +113,8 @@ def _run_pyinstaller() -> None:
         f"{PROJECT_ROOT / 'docs' / 'ACKNOWLEDGEMENTS.md'};docs",
         "--add-data",
         f"{PROJECT_ROOT / 'docs' / 'TECHNICAL.md'};docs",
+        "--add-data",
+        f"{PROJECT_ROOT / 'docs' / 'MODEL_CONFIGURATION.md'};docs",
         str(PROJECT_ROOT / "app" / "desktop" / "main.py"),
     ]
     subprocess.check_call(command, cwd=PROJECT_ROOT)
@@ -129,7 +132,11 @@ def _copy_release_files(release_dir: Path) -> None:
         shutil.copy2(source, release_dir / source.name)
     docs_dir = release_dir / "docs"
     docs_dir.mkdir(exist_ok=True)
-    for source in [PROJECT_ROOT / "docs" / "ACKNOWLEDGEMENTS.md", PROJECT_ROOT / "docs" / "TECHNICAL.md"]:
+    for source in [
+        PROJECT_ROOT / "docs" / "ACKNOWLEDGEMENTS.md",
+        PROJECT_ROOT / "docs" / "TECHNICAL.md",
+        PROJECT_ROOT / "docs" / "MODEL_CONFIGURATION.md",
+    ]:
         shutil.copy2(source, docs_dir / source.name)
 
 
@@ -159,8 +166,8 @@ def _write_release_readme(release_dir: Path) -> None:
 def _zip_release(release_dir: Path) -> None:
     """Create a zip archive for sharing. / 创建便于分享的 zip 包。"""
 
-    zip_base = PROJECT_ROOT / "dist" / APP_NAME
-    zip_path = zip_base.with_suffix(".zip")
+    zip_base = PROJECT_ROOT / "dist" / f"{APP_NAME} _{RELEASE_VERSION}"
+    zip_path = zip_base.parent / f"{zip_base.name}.zip"
     if zip_path.exists():
         zip_path.unlink()
     shutil.make_archive(str(zip_base), "zip", release_dir.parent, release_dir.name)
